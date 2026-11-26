@@ -1,59 +1,52 @@
-import makeWASocket, {
-  useMultiFileAuthState,
-  DisconnectReason
-} from "@whiskeysockets/baileys";
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
+const pino = require('pino');
+const qrcode = require('qrcode-terminal');
 
 async function startBot() {
-  const { state, saveCreds } =
-    await useMultiFileAuthState("auth_info");
+    const { state, saveCreds } = await useMultiFileAuthState('session');
+    const sock = makeWASocket({
+        logger: pino({ level: 'silent' }),
+        auth: state,
+        printQRInTerminal: true,
+        browser: ['DUBU BOT', 'Chrome', '1.0']
+    });
 
-  const sock = makeWASocket({
-    auth: state,
-    printQRInTerminal: false
-  });
+    sock.ev.on('creds.update', saveCreds);
 
-  sock.ev.on("creds.update", saveCreds);
+    sock.ev.on('connection.update', (update) => {
+        const { connection, lastDisconnect, qr } = update;
+        if (qr) {
+            console.log('Scan QR hii kuunganisha DUBU BOT:');
+            qrcode.generate(qr, { small: true });
+        }
+        if (connection === 'close') {
+            const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+            if (shouldReconnect) startBot();
+        } else if (connection === 'open') {
+            console.log('🐻 DUBU BOT IMEWAKA! Iko Online!');
+        }
+    });
 
-  sock.ev.on("messages.upsert", async ({ messages }) => {
-    for (const msg of messages) {
-      if (!msg.message || msg.key.fromMe) continue;
+    sock.ev.on('messages.upsert', async ({ messages }) => {
+        const msg = messages[0];
+        if (!msg.message || msg.key.fromMe) return;
+        const from = msg.key.remoteJid;
+        const body = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
+        if (!body.startsWith('.')) return;
+        const command = body.slice(1).trim().split(' ')[0].toLowerCase();
+        const reply = (text) => sock.sendMessage(from, { text }, { quoted: msg });
 
-      const jid = msg.key.remoteJid;
-      const text = (
-        msg.message.conversation ||
-        msg.message.extendedTextMessage?.text ||
-        ""
-      ).trim().toLowerCase();
-
-      if (text === ".menu") {
-        await sock.sendMessage(jid, {
-          text: `🐆 LORD-CHUI-BOT 🐆
-
-📌 COMMANDS
-
-.menu - Fungua menu
-.ping - Angalia speed
-.alive - Angalia status
-
-👑 LORD CHUI BOT`
-        });
-      }
-
-      if (text === ".ping") {
-        await sock.sendMessage(jid, {
-          text: "🐆 PONG! LORD-CHUI-BOT iko hewani."
-        });
-      }
-
-      if (text === ".alive") {
-        await sock.sendMessage(jid, {
-          text: "✅ LORD-CHUI-BOT IS ALIVE 🐆"
-        });
-      }
-    }
-  });
-
-  console.log("LORD-CHUI-BOT imeanza!");
+        if (command === 'menu' || command === 'help') {
+            reply(`🐻 *DUBU BOT MENU* 🐻\n\n┌─── *MAIN* ───┐\n│ .menu - Onyesha menu\n│ .ping - Angalia kama bot iko hai\n│ .owner - Mmiliki wa bot\n│ .dub - Picha ya dubu\n├─── *STICKER* ───┤\n│ .sticker - Tengeneza sticker\n└──────────────┘\n\n_Powered by DUBU BOT 🐻_`);
+        }
+        if (command === 'ping') reply('🏓 Pong! DUBU BOT iko hai na kasi kama dubu! 🐻💨');
+        if (command === 'owner') reply('👑 Mmiliki wa DUBU BOT ni Shadrack Longwa');
+        if (command === 'dub') reply('🐻🐻🐻 GRrrr! Mimi ni DUBU! Niko hapa kukulinda! 🐻');
+        if (command === 'sticker') {
+            if (msg.message.imageMessage) {
+                reply('Ngoja nitengeneze sticker yako... (feature inakuja)');
+            } else reply('Tuma picha na caption .sticker');
+        }
+    });
 }
-
-startBot().catch(console.error);
+startBot();
