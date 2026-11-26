@@ -1,0 +1,31 @@
+import makeWASocket, {
+  useMultiFileAuthState,
+  DisconnectReason
+} from "@whiskeysockets/baileys";
+
+async function startBot() {
+  const { state, saveCreds } =
+    await useMultiFileAuthState("auth_info");
+
+  const sock = makeWASocket({
+    auth: state
+  });
+
+  sock.ev.on("creds.update", saveCreds);
+
+  sock.ev.on("messages.upsert", async ({ messages }) => {
+    for (const msg of messages) {
+      if (!msg.message || msg.key.fromMe) continue;
+
+      const jid = msg.key.remoteJid;
+
+      await sock.sendMessage(jid, {
+        text: "🐆 Karibu LORD-CHUI-BOT! Ujumbe wako umepokelewa."
+      });
+    }
+  });
+
+  console.log("LORD-CHUI-BOT inaanza...");
+}
+
+startBot();
